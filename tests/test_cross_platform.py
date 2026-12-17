@@ -3,8 +3,13 @@
 from __future__ import annotations
 
 import io
+import os
+import subprocess
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
+from os.path import relpath
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest import mock
 
 from polytool import _utils as u
@@ -103,6 +108,84 @@ class VcaddPlatformTests(unittest.TestCase):
     def test_help_remains_available_outside_macos(self):
         with mock.patch.object(vcadd.sys, "platform", "win32"):
             self.assertEqual(vcadd.main(["--help"]), 0)
+
+    def test_appends_to_configured_dictionary(self):
+        with TemporaryDirectory(dir=".") as directory:
+            dictionary = Path(directory) / "userdata-cht.txt"
+            dictionary.write_text("測試 ㄘㄜˋ-ㄕˋ", encoding="utf-8")
+            with (
+                mock.patch.object(vcadd.sys, "platform", "darwin"),
+                mock.patch.object(vcadd, "FILE", dictionary.with_name("missing.txt")),
+                mock.patch.dict("os.environ", {"VCADD_DICTIONARY": relpath(dictionary)}),
+                mock.patch.object(vcadd, "is_git_repo", return_value=True),
+                mock.patch.object(vcadd, "git_sync", return_value=[]) as sync,
+                redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(vcadd.main(["測試", "新詞", "新詞"]), 0)
+            repo_dir, synced_dictionary, _ = sync.call_args.args
+            self.assertEqual(repo_dir.resolve(), dictionary.parent.resolve())
+            self.assertTrue(synced_dictionary.is_absolute())
+            self.assertEqual(synced_dictionary.resolve(), dictionary.resolve())
+            self.assertEqual(dictionary.read_text(encoding="utf-8"), "測試 ㄘㄜˋ-ㄕˋ\n新詞 ㄒㄧㄣ-ㄘˊ\n")
+
+    def test_reports_denied_dictionary_access(self):
+        with TemporaryDirectory() as directory:
+            dictionary = Path(directory) / "userdata-cht.txt"
+            dictionary.write_text("# User phrases\n", encoding="utf-8")
+            original_open = type(dictionary).open
+
+            for denied_mode in ("r", "a"):
+                def open_with_denial(path, mode="r", **kwargs):
+                    if path == dictionary and mode == denied_mode:
+                        raise PermissionError(1, "Operation not permitted", str(path))
+                    return original_open(path, mode, **kwargs)
+
+                error = io.StringIO()
+                with (
+                    self.subTest(mode=denied_mode),
+                    mock.patch.object(vcadd.sys, "platform", "darwin"),
+                    mock.patch.object(vcadd, "FILE", dictionary),
+                    mock.patch.dict("os.environ", {"VCADD_DICTIONARY": ""}),
+                    mock.patch.object(type(dictionary), "open", open_with_denial),
+                    redirect_stderr(error),
+                ):
+                    self.assertEqual(vcadd.main(["新詞"]), 1)
+                    self.assertIn(str(dictionary), error.getvalue())
+                    self.assertIn("VCADD_DICTIONARY", error.getvalue())
+                self.assertEqual(dictionary.read_text(encoding="utf-8"), "# User phrases\n")
+
+
+class GitSyncTests(unittest.TestCase):
+    def test_sync_preserves_unrelated_staged_changes(self):
+        for ignored in (False, True):
+            with (
+                self.subTest(ignored=ignored),
+                TemporaryDirectory() as directory,
+                mock.patch.dict("os.environ", {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}),
+            ):
+                repo = Path(directory)
+
+                def git(*args):
+                    return subprocess.run(
+                        ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
+                    ).stdout.strip()
+
+                git("init")
+                git("config", "user.name", "Test Author")
+                git("config", "user.email", "author@example.com")
+                git("commit", "--allow-empty", "-m", "seed repository")
+                dictionary = repo / "userdata-cht.txt"
+                dictionary.write_text("# User phrases\n", encoding="utf-8")
+                if ignored:
+                    (repo / ".gitignore").write_text("userdata-cht.txt\n", encoding="utf-8")
+                (repo / "other.txt").write_text("staged separately\n", encoding="utf-8")
+                git("add", "other.txt")
+
+                with redirect_stdout(io.StringIO()):
+                    u.git_sync(repo, dictionary, "update dictionary")
+
+                self.assertEqual(git("diff", "--cached", "--name-only"), "other.txt")
+                self.assertEqual(git("show", "--format=", "--name-only", "HEAD"), "" if ignored else dictionary.name)
 
 
 if __name__ == "__main__":

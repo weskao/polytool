@@ -368,7 +368,7 @@ def git_sync(repo_dir: Path, file_path: Path, commit_msg: str) -> list[str]:
     def _run(args: list[str], extra_env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
         env = {**_os.environ, **(extra_env or {})}
         return subprocess.run(
-            ["git", "-C", str(repo_dir), *args],
+            ["git", "--literal-pathspecs", "-C", str(repo_dir), *args],
             capture_output=True,
             text=True,
             env=env,
@@ -376,8 +376,11 @@ def git_sync(repo_dir: Path, file_path: Path, commit_msg: str) -> list[str]:
 
     done: list[str] = []
 
-    _run(["add", str(file_path)])
-    commit = _run(["commit", "-m", commit_msg])
+    stage = _run(["add", "--", str(file_path)])
+    if stage.returncode != 0:
+        print(f"❌ git add failed: {stage.stderr.strip()}")
+        return done
+    commit = _run(["commit", "--only", "-m", commit_msg, "--", str(file_path)])
     if commit.returncode != 0:
         print(f"❌ git commit failed: {commit.stderr.strip()}")
         return done
@@ -405,11 +408,14 @@ def git_sync(repo_dir: Path, file_path: Path, commit_msg: str) -> list[str]:
 
         if conflicted != [rel_file]:
             _run(["rebase", "--abort"])
-            others = [f for f in conflicted if f != rel_file]
-            print(
-                f"❌ Conflict in unexpected file(s): {others or conflicted}. "
-                "Rebase aborted — please resolve manually and push."
-            )
+            if conflicted:
+                others = [f for f in conflicted if f != rel_file]
+                print(
+                    f"❌ Conflict in unexpected file(s): {others or conflicted}. "
+                    "Rebase aborted — please resolve manually and push."
+                )
+            else:
+                print(f"❌ Git rebase failed: {result.stderr.strip()}")
             return done
 
         if not _resolve_union_conflict(file_path):  # type: ignore[arg-type]
@@ -420,7 +426,7 @@ def git_sync(repo_dir: Path, file_path: Path, commit_msg: str) -> list[str]:
             )
             return done
 
-        _run(["add", str(file_path)])
+        _run(["add", "--", str(file_path)])
         done.append("🔀 conflict auto-resolved")
     else:
         _run(["rebase", "--abort"])

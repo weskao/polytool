@@ -100,8 +100,22 @@ vcadd 人工智慧 機器學習
 ```
 
 `vcadd` is macOS-only. It appends Bopomofo readings to vChewing's
-`userdata-cht.txt`; when that file belongs to a Git repository, it commits,
-rebases, resolves append-only conflicts, and pushes the update.
+`userdata-cht.txt`. When that file belongs to a Git repository, `vcadd` commits
+only the dictionary file, rebases, resolves append-only conflicts, and pushes
+the update.
+
+If macOS denies access to the default dictionary, choose a folder you can write
+to in vChewing's dictionary settings. Copy any existing dictionary files into
+that folder to keep your phrases. Use the input menu's **Open User Phrase
+Dictionary Folder** action to check which folder vChewing is using, then point
+`VCADD_DICTIONARY` at its existing `userdata-cht.txt` file.
+
+```sh
+export VCADD_DICTIONARY="$HOME/vChewing/userdata-cht.txt"
+vcadd 人工智慧
+```
+
+See the [vChewing user phrase dictionary guide](https://vchewing.github.io/manual/userPhrases.html).
 
 ## Development
 

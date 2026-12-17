@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import sys
+from os import getenv
 from pathlib import Path
+from stat import S_ISREG
 
 from pypinyin import Style, lazy_pinyin
 
@@ -25,6 +27,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args and args[0] in ("-h", "--help"):
         print("Usage: vcadd <Chinese word/phrase>")
+        print("Set VCADD_DICTIONARY to the path of a custom userdata-cht.txt.")
         return 0
     if not args:
         print("Usage: vcadd <Chinese word/phrase>", file=sys.stderr)
@@ -32,43 +35,53 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform != "darwin":
         print("vcadd requires macOS and the vChewing input method.", file=sys.stderr)
         return 1
-    if not FILE.is_file():
-        message = (
-            f"vChewing user dictionary not found: {FILE}\n"
-            + "Install and launch vChewing before using vcadd."
-        )
+    configured_path = getenv("VCADD_DICTIONARY")
+    dictionary = Path(configured_path).absolute() if configured_path else FILE
+    added: list[str] = []
+    messages: list[str] = []
+    try:
+        if not S_ISREG(dictionary.stat().st_mode):
+            raise FileNotFoundError(dictionary)
+        content = dictionary.read_text(encoding="utf-8")
+        existing = {
+            line.split(maxsplit=1)[0]
+            for line in content.splitlines()
+            if line and not line.startswith("#") and not line.startswith(" ")
+        }
+
+        with dictionary.open("a", encoding="utf-8") as f:
+            if content and not content.endswith("\n"):
+                f.write("\n")
+            for word in args:
+                if word in existing:
+                    messages.append(f"⏭️  Already exists: {word}")
+                    continue
+                entry = f"{word} {_to_bopomofo(word)}"
+                f.write(entry + "\n")
+                existing.add(word)
+                added.append(entry)
+                messages.append(f"✅ Added: {entry}")
+    except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+        print(f"vChewing user dictionary not found: {dictionary}", file=sys.stderr)
+        print("Check VCADD_DICTIONARY or launch vChewing to create the default dictionary.", file=sys.stderr)
+        return 1
+    except PermissionError:
+        print(f"vcadd: permission denied accessing {dictionary}", file=sys.stderr)
         print(
-            message,
+            "Choose an accessible user dictionary folder in vChewing settings and set "
+            "VCADD_DICTIONARY to its userdata-cht.txt path.",
             file=sys.stderr,
         )
         return 1
 
-    content = FILE.read_text(encoding="utf-8")
-    existing = {
-        line.split(maxsplit=1)[0]
-        for line in content.splitlines()
-        if line and not line.startswith("#") and not line.startswith(" ")
-    }
-
-    added: list[str] = []
-    with FILE.open("a", encoding="utf-8") as f:
-        if content and not content.endswith("\n"):
-            f.write("\n")
-        for word in args:
-            if word in existing:
-                print(f"⏭️  Already exists: {word}")
-                continue
-            entry = f"{word} {_to_bopomofo(word)}"
-            f.write(entry + "\n")
-            existing.add(word)
-            added.append(entry)
-            print(f"✅ Added: {entry}")
+    for message in messages:
+        print(message)
 
     if added:
-        repo_dir = FILE.parent
+        repo_dir = dictionary.parent
         if is_git_repo(repo_dir):
             words = ", ".join(w.split()[0] for w in added)
-            git_steps = git_sync(repo_dir, FILE, f"feat(userdata-cht): add phrase {words}")
+            git_steps = git_sync(repo_dir, dictionary, f"feat(userdata-cht): add phrase {words}")
             if git_steps:
                 print("📦 Git: " + " → ".join(git_steps))
     return 0
