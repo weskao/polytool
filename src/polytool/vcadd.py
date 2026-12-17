@@ -9,7 +9,7 @@ from stat import S_ISREG
 
 from pypinyin import Style, lazy_pinyin
 
-from polytool._utils import git_sync, is_git_repo
+from polytool._utils import git_sync, is_git_repo, maybe_hint_update
 
 FILE = (
     Path.home()
@@ -35,6 +35,7 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform != "darwin":
         print("vcadd requires macOS and the vChewing input method.", file=sys.stderr)
         return 1
+    maybe_hint_update()
     configured_path = getenv("VCADD_DICTIONARY")
     dictionary = Path(configured_path).absolute() if configured_path else FILE
     added: list[str] = []

@@ -6,9 +6,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 authors = [{ name = "polytool" }]
 license = { text = "MIT" }
-dependencies = ["pypinyin"]
+dependencies = ["pypinyin", "update-kit>=0.2.2,<0.3"]
 
 [project.scripts]
+polytool = "polytool.__main__:main"
 gtrans = "polytool.gtrans:main"
 charcount = "polytool.charcount:main"
 imgmin = "polytool.imgmin:main"

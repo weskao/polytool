@@ -24,10 +24,25 @@ uv sync --locked
 uv tool install --editable .
 ```
 
+## Updates
+
+The tools use `update-kit` to check GitHub release tags during interactive use.
+The check caches its result for 10 minutes. When a newer release is available,
+the tool prints a reminder on stderr. Help and piped output skip the check.
+
+```sh
+polytool update
+```
+
+This command installs the latest tagged release of the whole package using
+`uv tool` or `pipx`. Running it from an editable checkout switches the installed
+commands to the tagged release and leaves the source files in the checkout intact.
+
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
+| `polytool update` | Install the latest tagged release of all polytool commands |
 | `gtrans` | Translate text or files and copy the result to the clipboard |
 | `charcount` | Count characters with an optional limit |
 | `imgmin` | Compress images without modifying the originals |

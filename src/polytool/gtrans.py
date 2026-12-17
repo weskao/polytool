@@ -14,7 +14,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-from ._utils import copy_to_clipboard
+from ._utils import copy_to_clipboard, maybe_hint_update
 
 CHAR_LIMIT = 4500
 API_URL = "https://translate.googleapis.com/translate_a/single?client=dict-chrome-ex&sl={sl}&tl={tl}&dt=t"
@@ -144,6 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 1
 
+    maybe_hint_update()
     print(f"📝 Character count: {len(text)} [{sl} → {tl}]", file=sys.stderr)
     if len(text) > CHAR_LIMIT:
         print("⚠️  Content exceeds limit, will translate in chunks...", file=sys.stderr)

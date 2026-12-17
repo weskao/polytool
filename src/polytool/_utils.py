@@ -12,7 +12,13 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from importlib.metadata import PackageNotFoundError, version
 from typing import Sequence
+
+import update_kit
+
+DIST = "polytool"
+REPO = "weskao/polytool"
 
 YELLOW = "\033[1;33m"
 GREEN = "\033[1;32m"
@@ -90,6 +96,18 @@ def log_red(msg: str) -> None:
     else:
         print(msg, file=sys.stderr)
 
+
+
+def maybe_hint_update() -> None:
+    if not (update_kit.should_hint(sys.stdout) and update_kit.should_hint(sys.stderr)):
+        return
+    try:
+        current = version(DIST)
+    except PackageNotFoundError:
+        return
+    latest = update_kit.check(repo=REPO, current=current)
+    if latest:
+        log_yellow(update_kit.hint(DIST, latest, current))
 
 
 def have(cmd: str) -> bool:

@@ -22,6 +22,7 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest
       - run: uv build
+      - run: uv run polytool --help
       - run: uv run gtrans --help
       - run: uv run charcount --help
       - run: uv run imgmin --help
