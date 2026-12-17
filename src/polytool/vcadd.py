@@ -9,7 +9,7 @@ from stat import S_ISREG
 
 from pypinyin import Style, lazy_pinyin
 
-from polytool._utils import git_sync, is_git_repo, maybe_hint_update
+from polytool._utils import git_sync, is_git_repo, offer_update_after
 
 FILE = (
     Path.home()
@@ -29,13 +29,17 @@ def main(argv: list[str] | None = None) -> int:
         print("Usage: vcadd <Chinese word/phrase>")
         print("Set VCADD_DICTIONARY to the path of a custom userdata-cht.txt.")
         return 0
+    return _main(args)
+
+
+@offer_update_after
+def _main(args: list[str]) -> int:
     if not args:
         print("Usage: vcadd <Chinese word/phrase>", file=sys.stderr)
         return 1
     if sys.platform != "darwin":
         print("vcadd requires macOS and the vChewing input method.", file=sys.stderr)
         return 1
-    maybe_hint_update()
     configured_path = getenv("VCADD_DICTIONARY")
     dictionary = Path(configured_path).absolute() if configured_path else FILE
     added: list[str] = []

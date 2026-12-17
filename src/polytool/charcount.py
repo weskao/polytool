@@ -6,9 +6,10 @@ import argparse
 import sys
 from pathlib import Path
 
-from ._utils import maybe_hint_update
+from ._utils import offer_update_after
 
 
+@offer_update_after
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="charcount",
@@ -49,7 +50,6 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 1
 
-    maybe_hint_update()
     count = len(text)
     if args.limit > 0:
         print(f"📝 Character count: {count} / {args.limit}")

@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ._utils import ensure_tool, log_green, log_red, log_yellow, maybe_hint_update
+from ._utils import ensure_tool, log_green, log_red, log_yellow, offer_update_after
 
 SUPPORTED_EXTS = {".png", ".jpg", ".jpeg"}
 
@@ -24,6 +24,7 @@ def _convert(path: Path, quality: int) -> bool:
     return False
 
 
+@offer_update_after
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="towebp",
@@ -43,7 +44,6 @@ def main(argv: list[str] | None = None) -> int:
         help="Compression quality (0-100, default: 75)",
     )
     args = parser.parse_args(argv)
-    maybe_hint_update()
 
     if not ensure_tool("webp", "cwebp"):
         return 1

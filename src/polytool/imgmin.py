@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 from typing import Iterable
 
-from ._utils import ensure_tool, have, log_red, maybe_hint_update
+from ._utils import ensure_tool, have, log_red, offer_update_after
 
 SUPPORTED_EXTS = {
     ".png", ".jpg", ".jpeg", ".webp", ".svg", ".gif",
@@ -462,14 +462,17 @@ def main(argv: list[str] | None = None) -> int:
     if not argv or argv[0] in ("-h", "--help"):
         print(HELP)
         return 0
+    return _main(argv)
 
+
+@offer_update_after
+def _main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="imgmin", add_help=False)
     parser.add_argument("target")
     parser.add_argument("-r", "--recursive", action="store_true")
     parser.add_argument("--to-png", action="store_true")
     parser.add_argument("mode_or_extra", nargs="*")
     args = parser.parse_args(argv)
-    maybe_hint_update()
 
     mode: str | None = None
     for x in args.mode_or_extra:

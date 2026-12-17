@@ -27,8 +27,12 @@ uv tool install --editable .
 ## Updates
 
 The tools use `update-kit` to check GitHub release tags during interactive use.
-The check caches its result for 10 minutes. When a newer release is available,
-the tool prints a reminder on stderr. Help and piped output skip the check.
+The check caches its result for 10 minutes. After a successful command, a newer
+release opens a terminal menu with the version and a link to its release notes.
+Use ↑/↓ to choose **Update now**, **Skip**, or **Skip until next version** and
+Enter to confirm. Press q, Esc, or Ctrl+C to skip for this run. The last option
+remembers the skipped release across commands. A terminal without interactive
+input or enough room shows a text reminder. Help and piped output skip the check.
 
 ```sh
 polytool update

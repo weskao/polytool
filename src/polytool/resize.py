@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ._utils import ensure_tool, log_green, log_red, log_yellow, maybe_hint_update
+from ._utils import ensure_tool, log_green, log_red, log_yellow, offer_update_after
 
 SUPPORTED_EXTS = {".jpg", ".jpeg", ".png", ".webp"}
 
@@ -27,6 +27,7 @@ def _resize(path: Path, width: int, height: int, force: bool) -> bool:
     return False
 
 
+@offer_update_after
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="resize-image",
@@ -38,7 +39,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("height", type=int)
     parser.add_argument("files", nargs="*", help="Specific files (default: all in current folder)")
     args = parser.parse_args(argv)
-    maybe_hint_update()
 
     if not ensure_tool("imagemagick", "magick"):
         return 1

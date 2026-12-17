@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 import update_kit
 
-from polytool import charcount
+from polytool import _utils, charcount, imgmin, vcadd
 
 
 @pytest.fixture
@@ -17,7 +17,8 @@ def release_source(monkeypatch, tmp_path):
     return tmp_path / ".update-kit" / "state.json"
 
 
-def test_interactive_tool_reuses_cached_release(release_source, monkeypatch, capsys):
+def test_tool_with_redirected_input_reuses_cached_release(release_source, monkeypatch, capsys):
+    monkeypatch.setattr(sys.stdin, "isatty", lambda: False)
     monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
     monkeypatch.setattr(sys.stderr, "isatty", lambda: True)
     requests = []
@@ -34,6 +35,38 @@ def test_interactive_tool_reuses_cached_release(release_source, monkeypatch, cap
         assert "v999.0.0" in result.err
         assert "`polytool update`" in result.err
     assert requests == ["weskao/polytool"]
+
+
+def test_skip_version_then_confirm_a_new_release(release_source, monkeypatch, capsys):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        monkeypatch.setattr(stream, "isatty", lambda: True)
+
+    latest = "v999.0.0"
+    monkeypatch.setattr(update_kit, "check", lambda **kwargs: latest)
+    choices = iter((2, 0))
+
+    def choose(current, latest):
+        assert capsys.readouterr().out.strip() == "📝 Character count: 6"
+        return next(choices)
+
+    monkeypatch.setattr(_utils, "_choose_update", choose)
+    installs = []
+    monkeypatch.setattr(update_kit, "update", lambda **kwargs: installs.append(kwargs) or 1)
+
+    assert charcount.main(["update"]) == 0
+    assert charcount.main(["update"]) == 0
+    assert capsys.readouterr().out.strip() == "📝 Character count: 6"
+    assert installs == []
+
+    latest = "v999.0.1"
+    assert charcount.main(["update"]) == 0
+    assert installs == [{"app": "polytool", "repo": "weskao/polytool", "dist": "polytool", "out": sys.stderr}]
+
+
+@pytest.mark.parametrize("main, args", [(imgmin.main, []), (imgmin.main, ["--help"]), (vcadd.main, ["--help"])])
+def test_help_skips_update_menu(monkeypatch, main, args):
+    monkeypatch.setattr(_utils, "_offer_update", lambda: pytest.fail("help must skip updates"))
+    assert main(args) == 0
 
 
 def test_installed_release_does_not_trigger_hint(release_source, monkeypatch, capsys):

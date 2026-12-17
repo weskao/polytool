@@ -12,8 +12,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from contextlib import contextmanager
+from functools import wraps
 from importlib.metadata import PackageNotFoundError, version
-from typing import Sequence
+from typing import Callable, Iterator, ParamSpec, Sequence
 
 import update_kit
 
@@ -98,7 +100,110 @@ def log_red(msg: str) -> None:
 
 
 
-def maybe_hint_update() -> None:
+def run_update() -> int:
+    return update_kit.update(app=DIST, repo=REPO, dist=DIST, out=sys.stderr)
+
+
+@contextmanager
+def _update_keys() -> Iterator[Callable[[], bytes]]:
+    if IS_WINDOWS:
+        import msvcrt
+
+        def read_windows() -> bytes:
+            key = msvcrt.getch()
+            if key in (b"\x00", b"\xe0"):
+                return {b"H": b"up", b"P": b"down"}.get(msvcrt.getch(), b"unknown")
+            return key
+
+        yield read_windows
+        return
+
+    import select
+    import termios
+    import tty
+
+    fd = sys.stdin.fileno()
+
+    def read_posix() -> bytes:
+        key = os.read(fd, 1)
+        if key != b"\x1b" or not select.select([fd], [], [], 0.05)[0]:
+            return key
+        if os.read(fd, 1) in (b"[", b"O"):
+            while select.select([fd], [], [], 0.05)[0]:
+                suffix = os.read(fd, 1)
+                if not suffix or not b" " <= suffix <= b"?":
+                    return {b"A": b"up", b"B": b"down"}.get(suffix, b"unknown")
+        return b"unknown"
+
+    try:
+        saved = termios.tcgetattr(fd)
+        try:
+            tty.setcbreak(fd)
+            yield read_posix
+        finally:
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+    except termios.error as exc:
+        raise OSError(str(exc)) from exc
+
+
+def _choose_update(current: str, latest: str) -> int | None:
+    if not _color_supported() or os.environ.get("TERM") == "dumb":
+        return None
+    if not IS_WINDOWS and os.tcgetpgrp(sys.stdin.fileno()) != os.getpgrp():
+        return None
+
+    title = f"{DIST} {latest.removeprefix('v')} is available (you have {current})"
+    notes = f"Release notes: https://github.com/{REPO}/releases/tag/{latest}"
+    choices = (
+        ("Update now", f"{DIST} update"),
+        ("Skip", "ask again next run"),
+        ("Skip until next version", "ask again once a newer version ships"),
+    )
+    label_width = max(len(label) for label, _ in choices)
+    width = max(len(title) + 8, len(notes) + 6, label_width + max(len(d) for _, d in choices) + 7)
+    out = sys.stderr
+    size = os.get_terminal_size(out.fileno())
+    # shortcut: use the text hint if the menu will not fit, add wrapping for smaller terminals if needed
+    if size.columns <= width or size.lines < 8:
+        return None
+
+    cyan, bold, dim = "\033[36m", "\033[1m", "\033[2m"
+    border = f"{cyan}│{RESET}  "
+    selected = 0
+    redraw = ""
+    try:
+        with _update_keys() as read:
+            while True:
+                header = f"{cyan}╭─ {bold}{title}{RESET}{cyan} {'─' * (width - len(title) - 5)}╮{RESET}"
+                rows = [header]
+                for index, (label, detail) in enumerate(choices):
+                    mark = f"{cyan}❯ {bold}" if index == selected else "  "
+                    rows.append(f"{border}{mark}{label:<{label_width}}{RESET}  {dim}{detail}{RESET}")
+                rows.extend((
+                    border,
+                    f"{border}{notes}",
+                    f"{border}{cyan}↑↓{RESET} select · {cyan}⏎{RESET} confirm · {cyan}q/Ctrl+C{RESET} skip",
+                    f"{cyan}╰{'─' * (width - 2)}╯{RESET}",
+                ))
+                out.write(redraw + "\033[K\n".join(rows) + "\033[K")
+                out.flush()
+                key = read()
+                if key in (b"\r", b"\n"):
+                    return selected
+                if key.lower() in (b"q", b"\x1b", b"\x03", b""):
+                    return 1
+                if key in (b"up", b"down"):
+                    selected = (selected + (1 if key == b"down" else -1)) % len(choices)
+                new_size = os.get_terminal_size(out.fileno())
+                if new_size.columns <= width or new_size.lines < len(rows):
+                    return None
+                redraw = f"\r\033[{len(rows) - 1}A" if new_size == size else "\n"
+                size = new_size
+    finally:
+        out.write("\n")
+
+
+def _offer_update() -> None:
     if not (update_kit.should_hint(sys.stdout) and update_kit.should_hint(sys.stderr)):
         return
     try:
@@ -106,8 +211,54 @@ def maybe_hint_update() -> None:
     except PackageNotFoundError:
         return
     latest = update_kit.check(repo=REPO, current=current)
-    if latest:
+    if not latest:
+        return
+
+    skipped = Path.home() / ".update-kit" / "polytool-skipped"
+    try:
+        previous = tuple(map(int, skipped.read_text(encoding="utf-8").strip().removeprefix("v").split(".")))
+    except (OSError, ValueError):
+        previous = ()
+    if tuple(map(int, latest.removeprefix("v").split("."))) <= previous:
+        return
+
+    choice = None
+    if update_kit.should_hint(sys.stdin):
+        try:
+            choice = _choose_update(current, latest)
+        except (OSError, ValueError):
+            pass
+    if choice is None:
         log_yellow(update_kit.hint(DIST, latest, current))
+    elif choice == 0:
+        run_update()
+    elif choice == 2:
+        temp = skipped.with_suffix(f".{os.getpid()}.tmp")
+        try:
+            skipped.parent.mkdir(parents=True, exist_ok=True)
+            temp.write_text(latest, encoding="utf-8")
+            temp.replace(skipped)
+        finally:
+            temp.unlink(missing_ok=True)
+
+
+_P = ParamSpec("_P")
+
+
+def offer_update_after(main: Callable[_P, int]) -> Callable[_P, int]:
+    @wraps(main)
+    def wrapped(*args: _P.args, **kwargs: _P.kwargs) -> int:
+        result = main(*args, **kwargs)
+        if result == 0:
+            try:
+                _offer_update()
+            except KeyboardInterrupt:
+                pass
+            except OSError as exc:
+                log_yellow(f"Could not complete the update action: {exc}")
+        return result
+
+    return wrapped
 
 
 def have(cmd: str) -> bool:
